@@ -566,12 +566,13 @@ function mRename(id){
   const p=S.players[id];if(!p)return null;
   return mh("Rinomina giocatore")+`<div class="mb"><label class="f">Nome</label><input type="text" id="rN" value="${esc(p.name)}"><div style="margin-top:14px"><button class="btn" data-act="saveRename" data-id="${esc(id)}">Salva</button></div></div>`;
 }
-function mConfirm(c){return mh(esc(c.title))+`<div class="mb"><p>${c.html}</p><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-act="close">Annulla</button><button class="btn ${c.danger?"danger":"gold"}" data-act="confirmYes">${esc(c.yes||"Conferma")}</button></div></div>`}
+function mConfirm(c){return mh(esc(c.title))+`<div class="mb">${typeof c.html==="function"?`<div style="margin:0 0 1em">${c.html()}</div>`:`<p>${c.html}</p>`}<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn ghost" data-act="close">Annulla</button><button class="btn ${c.danger?"danger":"gold"}" data-act="confirmYes">${esc(c.yes||"Conferma")}</button></div></div>`}
 function confirmBox(title,html,yes,fn,danger=true){openModal("confirm",{title,html,yes,fn,danger})}
 
 /* ================= ACTIONS ================= */
 function nextTime(){const M=meta(),ms=matchesArr();const last=ms.map(m=>m.time).filter(Boolean).sort().pop();return last?addMin(last,+M.durata||20):M.inizio}
 function addMin(hhmm,min){const[h,m]=String(hhmm||"15:00").split(":").map(Number);const t=(h*60+m+min)%(24*60);return String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")}
+let calLegs=1;
 function roundRobin(ids){
   const a=[...ids];if(a.length%2)a.push(null);const n=a.length,rounds=[];
   for(let r=0;r<n-1;r++){const pr=[];for(let i=0;i<n/2;i++){const x=a[i],y=a[n-1-i];if(x&&y)pr.push(r%2?[y,x]:[x,y])}rounds.push(pr);a.splice(1,0,a.pop())}
@@ -586,17 +587,25 @@ const A={
   createMatch:async()=>{const h=$("#nHome").value,a=$("#nAway").value;if(h===a)return toast("Scegli due squadre diverse");
     const ms=matchesArr(),n=(ms.length?Math.max(...ms.map(m=>+m.n||0)):0)+1;
     await put("matches",uid(),{home:h,away:a,fase:$("#nFase").value.trim()||"Girone",time:$("#nTime").value,status:"da giocare",n});closeModal();toast("Partita creata")},
+  calLegs:el=>{calLegs=+el.dataset.v===2?2:1;renderModal(false)},
   genCal:()=>{
     const ts=teamsArr();if(ts.length<2)return toast("Servono almeno 2 squadre");
     const old=matchesArr().filter(isGroup);
     const go=async()=>{
-      const M=meta(),ops=[];
+      const M=meta(),ops=[],legs=calLegs,rr=roundRobin(ts.map(t=>t.id));
       old.forEach(m=>{ops.push({op:"delete",col:"matches",id:m.id});goalsOf(m.id).forEach(g=>ops.push({op:"delete",col:"goals",id:g.id}))});
-      let i=0;roundRobin(ts.map(t=>t.id)).forEach(r=>r.forEach(([h,a])=>{ops.push({op:"set",col:"matches",id:uid()+i,data:{home:h,away:a,fase:"Girone",time:addMin(M.inizio,i*(+M.durata||20)),status:"da giocare",n:i+1}});i++}));
+      let i=0;
+      const add=(h,a,fase)=>{ops.push({op:"set",col:"matches",id:uid()+i,data:{home:h,away:a,fase,time:addMin(M.inizio,i*(+M.durata||20)),status:"da giocare",n:i+1}});i++};
+      rr.forEach(r=>r.forEach(([h,a])=>add(h,a,legs===2?"Girone · andata":"Girone")));
+      if(legs===2)rr.forEach(r=>r.forEach(([h,a])=>add(a,h,"Girone · ritorno")));
       await batch(ops);toast(`Calendario creato: ${i} partite`);
     };
-    const n=ts.length*(ts.length-1)/2;
-    confirmBox("Genera calendario",`Creo un girone all'italiana con <b>${ts.length} squadre</b> (${n} partite), dalle <b>${esc(meta().inizio)}</b>, una ogni <b>${esc(meta().durata)} minuti</b>.${old.length?`<br><br>⚠️ Le ${old.length} partite del girone già presenti (e i loro gol) verranno sostituite.`:""}<br><br><span class="muted">Orario e durata si cambiano in Gestione.</span>`,"Genera",go,!!old.length);
+    const html=()=>{
+      const M=meta(),n=ts.length*(ts.length-1)/2*calLegs,fine=addMin(M.inizio,n*(+M.durata||20));
+      return `<div class="seg" style="margin-bottom:12px"><button class="${calLegs===1?"on":""}" data-act="calLegs" data-v="1">Solo andata</button><button class="${calLegs===2?"on":""}" data-act="calLegs" data-v="2">Andata e ritorno</button></div>
+      Creo un girone all'italiana${calLegs===2?" <b>con andata e ritorno</b>":""} con <b>${ts.length} squadre</b> (<b>${n} partite</b>), dalle <b>${esc(M.inizio)}</b>, una ogni <b>${esc(M.durata)} minuti</b>: l'ultima finisce verso le <b>${esc(fine)}</b>.${calLegs===2?"<br><br><span class=\"muted\">Il ritorno inizia dopo che tutte le squadre si sono affrontate una volta, a campi invertiti.</span>":""}${old.length?`<br><br>⚠️ Le ${old.length} partite del girone già presenti (e i loro gol) verranno sostituite.`:""}<br><br><span class="muted">Orario e durata si cambiano in Gestione.</span>`;
+    };
+    confirmBox("Genera calendario",html,"Genera",go,!!old.length);
   },
   genFinals:()=>{
     const st=standings();if(st.length<2)return toast("Servono almeno 2 squadre");
