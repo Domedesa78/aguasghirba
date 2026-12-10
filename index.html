@@ -30,8 +30,9 @@ const FIREBASE_CONFIG = {
 const SOLO_VISIONE = window.SOLO_VISIONE===true || new URLSearchParams(location.search).has("vista");
 /* Modalità SCOMMETTITORE: attiva dal link /scommesse/ (o aggiungendo ?scommesse).
    Vede partite e risultati come la visione, ma può anche giocare nell'angolo scommesse (per finta).
-   Non vede la Gestione né il Banco e può scrivere nel database solo le proprie giocate. */
-const SCOMMETTITORE = !SOLO_VISIONE && (window.SCOMMETTITORE===true || new URLSearchParams(location.search).has("scommesse"));
+   Non vede la Gestione né il Banco e può scrivere nel database solo le proprie giocate.
+   Anche il link di visione (/vista/) può scommettere: stesse regole, apre però sulle Partite. */
+const SCOMMETTITORE = SOLO_VISIONE || (window.SCOMMETTITORE===true || new URLSearchParams(location.search).has("scommesse"));
 const LETTURA = SOLO_VISIONE || SCOMMETTITORE; // niente pulsanti di modifica del torneo
 </script>
 <style>
@@ -307,7 +308,7 @@ const SEED_PLAYERS=["Capitan Baccalà","Polpo Paul","Nonno Gelo","La Murena Gent
   "La Triglia","Zia Seppia","Gelone","Stecca Fredda"];
 
 /* ================= STORE ================= */
-const COLS=["meta","teams","players","matches","goals",...(SOLO_VISIONE?[]:["markets","bets"])]; // gli esterni non scaricano le scommesse
+const COLS=["meta","teams","players","matches","goals","markets","bets"];
 const S={meta:{},teams:{},players:{},matches:{},goals:{},markets:{},bets:{}};
 const Store={mode:"loading",fs:null,ready:new Set(),error:null};
 
@@ -362,8 +363,7 @@ function applyLocal(o){
 }
 async function batch(ops){
   if(!ops.length)return;
-  if(SOLO_VISIONE)return; // il link di sola visione non scrive mai nel database
-  if(SCOMMETTITORE&&ops.some(o=>o.col!=="bets"))return; // chi scommette scrive solo le giocate
+  if(SCOMMETTITORE&&ops.some(o=>o.col!=="bets"))return; // dai link vista/scommesse si scrivono solo le giocate
   if(Store.mode==="firebase"){
     const u={};
     ops.forEach(o=>{
@@ -408,9 +408,9 @@ function scorers(){
 }
 
 /* ================= RENDER ================= */
-const VIEWS=(SCOMMETTITORE?[["scommesse","Scommesse"],["partite","Partite"],["classifica","Classifica"],["squadre","Squadre"],["marcatori","Marcatori"]]
+const VIEWS=(SCOMMETTITORE&&!SOLO_VISIONE?[["scommesse","Scommesse"],["partite","Partite"],["classifica","Classifica"],["squadre","Squadre"],["marcatori","Marcatori"]]
   :[["partite","Partite"],["classifica","Classifica"],["squadre","Squadre"],["marcatori","Marcatori"],["scommesse","Scommesse"],["gestione","Gestione"]])
-  .filter(v=>!(SOLO_VISIONE&&(v[0]==="gestione"||v[0]==="scommesse")));
+  .filter(v=>!(LETTURA&&v[0]==="gestione"));
 let view="partite",modalState=null,rq=false;
 function scheduleRender(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;render()})}
 function initials(name){const w=String(name||"?").replace(/^(i|il|lo|la|le|gli|l')\s+/i,"").split(/\s+/).filter(x=>x&&!/^(di|del|della|in|e|a)$/i.test(x));return (w.slice(0,2).map(x=>x[0]).join("")||"?").toUpperCase()}
@@ -615,7 +615,7 @@ function vBets(){
 function vBetPlay(){
   let h="";const B=budget();
   if(!me){
-    h+=`<div class="card pad"><b>Chi sei?</b> <span class="muted">Scrivi il tuo nome per giocare (resta salvato su questo telefono).</span>
+    h+=`<div class="card pad"><b>Chi sei?</b> <span class="muted">Scrivi il tuo nome per giocare${B?`: hai <b>${B} crediti</b> finti da puntare`:""} (il nome resta salvato su questo telefono).</span>
       <div class="grid2" style="margin-top:8px"><input type="text" id="meName" data-keep="meName" list="meList" placeholder="Il tuo nome" maxlength="40"><button class="btn gold" data-act="setMe">Sono io</button></div>
       <datalist id="meList">${playersArr().filter(p=>!p.demo).map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist></div>`;
   }else{
@@ -661,7 +661,7 @@ function vBank(){
   let h=`<div class="card pad">
     <div class="grid2"><div><label class="f" style="margin-top:0">Crediti a testa (0 = senza limite)</label><div class="row"><input type="number" min="0" id="bBud" value="${esc(budget())}"><button class="btn small" data-act="saveBud">Salva</button></div></div>
     <div><label class="f" style="margin-top:0">Chi ha vinto lo vedono…</label><div class="seg"><button class="${M.betsPublic?"":"on"}" data-act="betPublic" data-v="0">Solo il banco</button><button class="${M.betsPublic?"on":""}" data-act="betPublic" data-v="1">Tutti</button></div></div></div>
-    <label class="f">Link per chi scommette (vede partite e scommesse, niente Gestione né Banco)</label>
+    <label class="f">Link per chi scommette (si può giocare anche dal link /vista/: niente Gestione né Banco)</label>
     <div class="grid2"><input type="text" readonly id="bUrl" value="${esc(bettorUrl())}"><button class="btn ghost" data-act="copyUrl">📋 Copia link</button></div>
   </div>
   <div class="sec-h"><h2>Quote <small>${mks.length}</small></h2><div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn ghost small" data-act="newMarket" data-tpl="1x2">＋ Su una partita</button><button class="btn ghost small" data-act="newMarket" data-tpl="libera">＋ Speciale</button><button class="btn gold small" data-act="bulk1x2">⚡ 1X2 su tutte</button></div></div>`;
