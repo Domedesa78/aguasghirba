@@ -25,6 +25,9 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "379317005639",
   appId: "1:379317005639:web:405e6d8657224b3e2f7062"
 };
+/* Modalità SOLO VISIONE: attiva dal link /vista/ (o aggiungendo ?vista all'indirizzo).
+   Mostra gli stessi dati in tempo reale ma non permette nessuna modifica. */
+const SOLO_VISIONE = window.SOLO_VISIONE===true || new URLSearchParams(location.search).has("vista");
 </script>
 <style>
 :root{
@@ -207,6 +210,7 @@ details.more summary{cursor:pointer;padding:12px 14px;font-weight:700;color:var(
 details.more .in{padding:0 14px 14px}
 
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;z-index:90;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.3);max-width:90vw}
+.banner.vista{background:#E8F1FB;border:1px solid #B7CFEA;color:#1E3F6B}
 .loading{padding:40px;text-align:center;color:var(--muted)}
 footer{text-align:center;color:var(--muted);font-size:13px;padding:10px 14px 30px}
 @media (max-width:560px){
@@ -299,7 +303,7 @@ async function storeInit(){
         Store.rt.ref(col).on("value",snap=>{
           S[col]=snap.val()||{};Store.ready.add(col);
           if(Store.ready.size===COLS.length){clearTimeout(timer);if(Store.error&&Store.error.startsWith("Non riesco"))Store.error=null}
-          if(col==="meta"&&!S.meta.torneo&&!Store.seeded){Store.seeded=true;batch(seedOps())}
+          if(!SOLO_VISIONE&&col==="meta"&&!S.meta.torneo&&!Store.seeded){Store.seeded=true;batch(seedOps())}
           scheduleRender();
         },err=>{console.error(err);clearTimeout(timer);Store.error=/permission/i.test(err.message)?"Il database non accetta richieste: controlla le Regole su Firebase (forse la data di scadenza è passata).":"Errore database: "+err.message;scheduleRender()});
       });
@@ -325,6 +329,7 @@ function applyLocal(o){
 }
 async function batch(ops){
   if(!ops.length)return;
+  if(SOLO_VISIONE)return; // il link di sola visione non scrive mai nel database
   if(Store.mode==="firebase"){
     const u={};
     ops.forEach(o=>{
@@ -369,7 +374,7 @@ function scorers(){
 }
 
 /* ================= RENDER ================= */
-const VIEWS=[["partite","Partite"],["classifica","Classifica"],["squadre","Squadre"],["marcatori","Marcatori"],["gestione","Gestione"]];
+const VIEWS=[["partite","Partite"],["classifica","Classifica"],["squadre","Squadre"],["marcatori","Marcatori"],["gestione","Gestione"]].filter(v=>!(SOLO_VISIONE&&v[0]==="gestione"));
 let view="partite",modalState=null,rq=false;
 function scheduleRender(){if(rq)return;rq=true;requestAnimationFrame(()=>{rq=false;render()})}
 function initials(name){const w=String(name||"?").replace(/^(i|il|lo|la|le|gli|l')\s+/i,"").split(/\s+/).filter(x=>x&&!/^(di|del|della|in|e|a)$/i.test(x));return (w.slice(0,2).map(x=>x[0]).join("")||"?").toUpperCase()}
@@ -397,6 +402,7 @@ function render(){
   const app=$("#app"),k=keepState(app);
   let h="";
   if(Store.mode==="local")h+=`<div class="banner demo">🧪<div><b>Modalità demo.</b> I dati restano solo su questo browser. Per condividere il torneo con tutti serve collegare Firebase (vedi Gestione).</div></div>`;
+  if(SOLO_VISIONE&&view==="partite")h+=`<div class="banner vista">📺<div><b>Risultati in diretta.</b> La pagina si aggiorna da sola durante il torneo.</div></div>`;
   if(Store.error)h+=`<div class="banner err">⚠️<div>${esc(Store.error)}</div></div>`;
   if(Store.ready.size<COLS.length&&Store.mode!=="local")h+=`<div class="loading">Carico il torneo… 🎅</div>`;
   else h+=({partite:vMatches,classifica:vTable,squadre:vTeams,marcatori:vScorers,gestione:vAdmin}[view])();
@@ -422,15 +428,15 @@ function teamStrip(){
 function vMatches(){
   const ms=matchesArr();
   let h=teamStrip()+`<div class="sec-h"><h2>Partite <small>${ms.filter(m=>m.status==="finita").length}/${ms.length} giocate</small></h2>
-    <div class="row"><button class="btn ghost small" data-act="newMatch">＋ Partita</button><button class="btn gold small" data-act="genCal">🎲 Genera calendario</button></div></div>`;
-  if(!ms.length)return h+`<div class="card empty">Nessuna partita in calendario.<br><br><button class="btn gold" data-act="genCal">🎲 Genera il girone all'italiana</button></div>`;
+    ${SOLO_VISIONE?"":`<div class="row"><button class="btn ghost small" data-act="newMatch">＋ Partita</button><button class="btn gold small" data-act="genCal">🎲 Genera calendario</button></div>`}</div>`;
+  if(!ms.length)return h+(SOLO_VISIONE?`<div class="card empty">Il calendario delle partite non è ancora pronto. 🎄</div>`:`<div class="card empty">Nessuna partita in calendario.<br><br><button class="btn gold" data-act="genCal">🎲 Genera il girone all'italiana</button></div>`);
   const live=ms.filter(m=>m.status==="in corso"),next=ms.find(m=>!m.status||m.status==="da giocare");
   live.forEach(m=>h+=`<div class="card hero"><div class="hh">● In acqua adesso</div>${matchRow(m)}</div>`);
   if(!live.length&&next)h+=`<div class="card hero next"><div class="hh">Prossima partita</div>${matchRow(next)}</div>`;
   const groups={};ms.forEach(m=>{const f=m.fase||"Girone";(groups[f]=groups[f]||[]).push(m)});
   Object.entries(groups).forEach(([f,arr])=>{h+=`<div class="phase">${esc(f)}</div><div class="mlist">${arr.map(matchRow).join("")}</div>`});
   const groupDone=ms.filter(isGroup).length&&ms.filter(isGroup).every(m=>m.status==="finita");
-  if(!ms.some(m=>!isGroup(m)))h+=`<div style="margin-top:16px;text-align:center"><button class="btn ghost" data-act="genFinals">🏆 Genera finali dalla classifica${groupDone?"":" (girone non ancora finito)"}</button></div>`;
+  if(!SOLO_VISIONE&&!ms.some(m=>!isGroup(m)))h+=`<div style="margin-top:16px;text-align:center"><button class="btn ghost" data-act="genFinals">🏆 Genera finali dalla classifica${groupDone?"":" (girone non ancora finito)"}</button></div>`;
   return h;
 }
 
@@ -451,14 +457,15 @@ function vTable(){
 function vTeams(){
   const ts=teamsArr(),ps=playersArr(),free=ps.filter(p=>!p.team||!S.teams[p.team]);
   const opts=(sel)=>`<option value="">— Nessuna squadra —</option>`+ts.map(t=>`<option value="${esc(t.id)}"${sel===t.id?" selected":""}>${esc(t.name)}</option>`).join("");
-  let h=`<div class="sec-h"><h2>Squadre <small>${ts.length} squadre · ${ps.length} giocatori</small></h2><button class="btn ghost small" data-act="editTeam">＋ Squadra</button></div><div class="teams">`;
+  let h=`<div class="sec-h"><h2>Squadre <small>${ts.length} squadre · ${ps.length} giocatori</small></h2>${SOLO_VISIONE?"":`<button class="btn ghost small" data-act="editTeam">＋ Squadra</button>`}</div><div class="teams">`;
   ts.forEach(t=>{
     const roster=ps.filter(p=>p.team===t.id);
-    h+=`<div class="card team" style="--c:${esc(t.color)}"><div class="th">${avatar(t,48)}<h3>${esc(t.name)}<small>${roster.length} giocatori</small></h3><button class="x" title="Modifica squadra" data-act="editTeam" data-id="${esc(t.id)}">✎</button></div>
-      <ul>${roster.map(p=>`<li><span>${esc(p.name)}</span><button class="x" title="Togli dalla squadra" data-act="unassign" data-id="${esc(p.id)}">×</button></li>`).join("")||`<li class="muted">Ancora nessuno</li>`}</ul>
-      <div class="add"><select data-act="assignTo" data-team="${esc(t.id)}" data-keep="as-${esc(t.id)}"><option value="">＋ Aggiungi giocatore…</option>${free.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></div></div>`;
+    h+=`<div class="card team" style="--c:${esc(t.color)}"><div class="th">${avatar(t,48)}<h3>${esc(t.name)}<small>${roster.length} giocatori</small></h3>${SOLO_VISIONE?"":`<button class="x" title="Modifica squadra" data-act="editTeam" data-id="${esc(t.id)}">✎</button>`}</div>
+      <ul>${roster.map(p=>`<li><span>${esc(p.name)}</span>${SOLO_VISIONE?"":`<button class="x" title="Togli dalla squadra" data-act="unassign" data-id="${esc(p.id)}">×</button>`}</li>`).join("")||`<li class="muted">Ancora nessuno</li>`}</ul>
+      ${SOLO_VISIONE?"":`<div class="add"><select data-act="assignTo" data-team="${esc(t.id)}" data-keep="as-${esc(t.id)}"><option value="">＋ Aggiungi giocatore…</option>${free.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></div>`}</div>`;
   });
   h+=`</div>`;
+  if(SOLO_VISIONE)return h;
   h+=`<div class="sec-h"><h2>Giocatori <small>${free.length} senza squadra</small></h2><div class="row"><button class="btn ghost small" data-act="shuffle">🎲 Distribuisci a caso i liberi</button></div></div>
   <div class="card pad"><label class="f" style="margin-top:0">Aggiungi giocatori (uno per riga)</label>
   <textarea id="bulk" data-keep="bulk" rows="4" placeholder="Mario Rossi&#10;Giulia Bianchi&#10;…"></textarea>
@@ -471,7 +478,7 @@ function vTeams(){
 function vScorers(){
   const sc=scorers(),tot=Object.values(S.goals).filter(g=>S.matches[g.match]).length;
   let h=`<div class="sec-h"><h2>Marcatori <small>${tot} gol totali</small></h2></div>`;
-  if(!sc.length)return h+`<div class="card empty">Ancora nessun gol. Apri una partita e segna i marcatori dal menù a tendina. 🥅</div>`;
+  if(!sc.length)return h+`<div class="card empty">Ancora nessun gol.${SOLO_VISIONE?"":" Apri una partita e segna i marcatori dal menù a tendina."} 🥅</div>`;
   const max=sc[0].n;
   h+=`<div class="card">${sc.map((r,i)=>`<div class="sc-row"><span class="pos ${i<3?"p"+(i+1):""}">${i+1}</span><div style="min-width:0"><div style="font-weight:700">${esc(r.p.name)}</div><div class="muted" style="font-size:13px">${r.p.team&&S.teams[r.p.team]?tchip(r.p.team):"senza squadra"}</div><div class="bar" style="width:${Math.max(6,r.n/max*100)}%"></div></div><div class="g">${r.n}<span style="font-size:16px">⚽</span></div></div>`).join("")}</div>`;
   const byTeam=teamsArr().map(t=>({t,n:Object.values(S.goals).filter(g=>g.team===t.id&&S.matches[g.match]).length})).sort((a,b)=>b.n-a.n);
@@ -526,6 +533,13 @@ function mMatch(id){
   const roster=tid=>playersArr().filter(p=>p.team===tid);
   const sel=(tid,key)=>`<select data-keep="${key}" id="${key}"><option value="">Marcatore…</option>${roster(tid).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}<option value="__none">Senza nome / autogol</option></select>`;
   const st=m.status||"da giocare";
+  if(SOLO_VISIONE){
+    const stl=st==="in corso"?'<span class="badge live">● In corso</span>':st==="finita"?"Finita":"Da giocare";
+    return mh(`${esc(m.fase||"Girone")} · ${esc(m.time||"")}`)+`<div class="mb">
+    <div class="board"><div class="bt">${avatar(A,64)}${esc(A.name)}</div><div class="big">${a}<span style="color:var(--gold-d)">–</span>${b}</div><div class="bt">${avatar(B,64)}${esc(B.name)}</div></div>
+    <p style="text-align:center;margin:12px 0 0;font-weight:700">${stl}</p>
+    <div class="glist">${gl.length?gl.map((g,i)=>{const p=g.player&&S.players[g.player];return `<div class="gl" style="grid-template-columns:28px 1fr"><span class="n">${i+1}</span><span>${tchip(g.team)} · <b>${p?esc(p.name):g.player?"Giocatore eliminato":"senza nome"}</b></span></div>`}).join(""):`<p class="muted" style="text-align:center">Nessun gol${st==="da giocare"?" (partita non ancora iniziata)":""}.</p>`}</div></div>`;
+  }
   return mh(`${esc(m.fase||"Girone")} · ${esc(m.time||"")}`)+`<div class="mb">
     <div class="board"><div class="bt">${avatar(A,64)}${esc(A.name)}</div><div class="big">${a}<span style="color:var(--gold-d)">–</span>${b}</div><div class="bt">${avatar(B,64)}${esc(B.name)}</div></div>
     <div class="seg" style="margin-top:14px">${["da giocare","in corso","finita"].map(s=>`<button class="${st===s?"on"+(s==="in corso"?" live":""):""}" data-act="setStatus" data-id="${esc(id)}" data-s="${s}">${s==="da giocare"?"Da giocare":s==="in corso"?"● In corso":"Finita"}</button>`).join("")}</div>
@@ -668,9 +682,9 @@ const CH={
   assignTo:async el=>{if(!el.value)return;const v=el.value;el.value="";await upd("players",v,{team:el.dataset.team})},
   setTeam:async el=>{await upd("players",el.dataset.id,{team:el.value})},
 };
-document.addEventListener("click",ev=>{const el=ev.target.closest("[data-act]");if(!el)return;const f=A[el.dataset.act];if(!f)return;if(el.tagName==="SELECT")return;
+document.addEventListener("click",ev=>{const el=ev.target.closest("[data-act]");if(!el)return;if(SOLO_VISIONE&&!["close","ovClose","openMatch"].includes(el.dataset.act))return;const f=A[el.dataset.act];if(!f)return;if(el.tagName==="SELECT")return;
   if(el.dataset.act!=="ovClose")ev.preventDefault();safe(f)(el,ev)});
-document.addEventListener("change",ev=>{const el=ev.target;
+document.addEventListener("change",ev=>{const el=ev.target;if(SOLO_VISIONE)return;
   if(el.id==="teamImg")return safe(pickTeamImg)(el);
   const f=el.dataset&&CH[el.dataset.act];if(f)safe(f)(el)});
 document.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&modalState)closeModal()});
