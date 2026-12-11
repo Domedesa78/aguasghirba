@@ -236,6 +236,15 @@ details.more .in{padding:0 14px 14px}
 .card>.bl:first-child{border-top:0}
 .res.vinta{color:var(--ok);font-weight:800}
 .res.persa{color:#B3192F;font-weight:700}
+details.bgrp{background:#fff;border:1px solid var(--line);border-radius:14px;margin-top:10px;overflow:hidden}
+details.bgrp>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px}
+details.bgrp>summary::-webkit-details-marker{display:none}
+details.bgrp .bgt{font-family:"Barlow Condensed";font-weight:800;font-size:20px;color:var(--bord);letter-spacing:.02em}
+details.bgrp .chev{font-size:20px;color:var(--gold-d);transition:transform .2s}
+details.bgrp[open] .chev{transform:rotate(180deg)}
+details.bgrp[open]>summary{background:var(--cream);border-bottom:1px solid var(--line)}
+details.bgrp>.in{padding:10px 10px 0}
+details.bgrp>.in>.card{box-shadow:none}
 details.bettor{border-bottom:1px solid #F3EADF}
 details.bettor:last-child{border-bottom:0}
 details.bettor summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:10px 12px}
@@ -421,10 +430,10 @@ function avatar(t,size){
 function tchip(id,opts={}){const t=team(id);return `<span class="tchip">${avatar(t,24)}<span class="nm${opts.win?" win":""}">${esc(t.name)}</span></span>`}
 
 const fkey=el=>el.dataset.keep||el.id;
-function keepState(root){const st={},op=[];root.querySelectorAll("input,select,textarea").forEach(el=>{const k=fkey(el);if(k&&el.type!=="file")st[k]=el.value});root.querySelectorAll("details").forEach((d,i)=>op[i]=d.open);const a=document.activeElement;return{st,op,focus:a&&root.contains(a)&&a.matches("input,select,textarea")?fkey(a):null}}
+function keepState(root){const st={},op=[];root.querySelectorAll("input,select,textarea").forEach(el=>{const k=fkey(el);if(k&&el.type!=="file")st[k]=el.value});root.querySelectorAll("details").forEach((d,i)=>op[d.dataset.keep||i]=d.open);const a=document.activeElement;return{st,op,focus:a&&root.contains(a)&&a.matches("input,select,textarea")?fkey(a):null}}
 function restoreState(root,k){
   root.querySelectorAll("input,select,textarea").forEach(el=>{const key=fkey(el);if(!key||el.type==="file"||!(key in k.st))return;if(el.tagName==="SELECT"&&![...el.options].some(o=>o.value===k.st[key]))return;el.value=k.st[key]});
-  const ds=root.querySelectorAll("details");(k.op||[]).forEach((o,i)=>{if(o&&ds[i])ds[i].open=true});
+  const ds=[...root.querySelectorAll("details")],op=k.op||[];ds.forEach((d,i)=>{const o=op[d.dataset.keep||i];if(o!==undefined)d.open=o});
   if(k.focus){const f=[...root.querySelectorAll("input,select,textarea")].find(el=>fkey(el)===k.focus);f&&f.focus()}}
 
 function render(){
@@ -566,10 +575,43 @@ const outsArr=mk=>Object.entries(mk.outcomes||{}).map(([id,o])=>({id,...o})).sor
 const betsArr=()=>Object.entries(S.bets||{}).map(([id,b])=>({id,...b}));
 const betsOf=mid=>betsArr().filter(b=>b.market===mid);
 function mkTitle(mk){const m=mkMatch(mk);return (m?`${team(m.home).name} – ${team(m.away).name} · `:mk.match?"Partita eliminata · ":"")+(mk.title||"Scommessa")}
+const BET_CATS=[["risultato","⚽ Risultato finale","Chi vince ogni partita"],["marcatore","🎯 Primo marcatore","Chi segna per primo in ogni partita"],["vincitore","🏆 Vincitore del torneo","Chi alza la coppa"],["speciali","⭐ Scommesse speciali","Le chicche del banco"]];
+const mkCat=mk=>mk.tpl==="1x2"?"risultato":mk.tpl==="marc"?"marcatore":mk.tpl==="vinc"?"vincitore":"speciali";
+const finalMatch=()=>matchesArr().find(m=>/^finale$/i.test(String(m.fase||"").trim()));
+const matchLabel=m=>`${m.time?m.time+" · ":""}${team(m.home).name} – ${team(m.away).name}${m.status==="finita"?" · finita":m.status==="in corso"?" · in corso":""}`;
+function firstGoal(m){return Object.values(S.goals).filter(g=>g.match===m.id).sort((a,b)=>(a.t||0)-(b.t||0))[0]||null}
+function outKey(tpl,label,matchId){ // collega l'esito scritto a mano a giocatore/squadra, per l'esito automatico
+  const k=nkey(label),m=matchId&&S.matches[matchId];
+  if(tpl==="marc"){if(/^nessun/.test(k))return "none";if(/autogol|senza nome/.test(k))return "anon";
+    const ps=playersArr().filter(p=>nkey(p.name)===k);const p=ps.find(p=>m&&(p.team===m.home||p.team===m.away))||ps[0];return p?p.id:""}
+  if(tpl==="vinc"){const t=teamsArr().find(t=>nkey(t.name)===k);return t?t.id:""}
+  return "";
+}
+function scorerOdds(m){ // quote primo marcatore: chi ha già segnato nel torneo paga meno
+  const ps=playersArr().filter(p=>p.team===m.home||p.team===m.away);if(!ps.length)return null;
+  const gl={};scorers().forEach(x=>gl[x.p.id]=x.n);
+  const w=ps.map(p=>1+.6*(gl[p.id]||0)+Math.random()*.5),tot=w.reduce((a,b)=>a+b,0),pNo=.07,pAn=.04;
+  const q=p=>Math.max(1.5,Math.round(4/(p*1.12))/4);
+  return ps.map((p,i)=>({label:p.name,odds:q((1-pNo-pAn)*w[i]/tot),k:p.id})).sort((a,b)=>a.odds-b.odds||a.label.localeCompare(b.label))
+    .concat([{label:"Nessun gol",odds:q(pNo),k:"none"},{label:"Autogol / senza nome",odds:q(pAn),k:"anon"}]);
+}
+function winnerOdds(){
+  const ts=teamsArr();if(!ts.length)return null;const r={};standings().forEach(x=>r[x.t.id]=x);
+  const s=id=>{const x=r[id];return x&&x.G?x.Pt/x.G+.4*(x.GF-x.GS)/x.G:0};
+  const w=ts.map(t=>Math.exp(.8*s(t.id)+(Math.random()-.5)*.6)),tot=w.reduce((a,b)=>a+b,0);
+  return ts.map((t,i)=>({label:t.name,odds:Math.max(1.2,Math.round(4/((w[i]/tot)*1.12))/4),k:t.id})).sort((a,b)=>a.odds-b.odds);
+}
+const SPECIALS=[
+  {sp:"clarissa",title:"Clarissa segna un gol",outs:[["Sì",1000],["No",1.01]]},
+  {sp:"meloni",title:"Doppietta di Meloni",outs:[["Sì",3.5],["No",1.3]]},
+  {sp:"gianluca",title:"Gianluca si caga sotto durante il torneo",outs:[["Sì",1.5],["No",2.5]]},
+];
+const toOutcomes=arr=>{const o={};arr.forEach((x,j)=>o["o"+(x.k||"")+j]={label:x.label,odds:x.odds,o:j,...(x.k?{k:x.k}:{})});return o};
 function mkState(mk){
   if(mk.status==="annullata")return "annullata";
   if(mk.winner)return "risolta";
   if(mk.status==="chiusa")return "chiusa";
+  if(mk.tpl==="vinc"){const f=finalMatch();if(f&&f.status&&f.status!=="da giocare")return "chiusa"} // si chiude quando inizia la finale
   const m=mkMatch(mk);if(m&&m.status&&m.status!=="da giocare")return "chiusa"; // si chiude da sola quando la partita inizia
   return "aperta";
 }
@@ -579,9 +621,12 @@ const spent=name=>betsArr().filter(b=>nkey(b.name)===nkey(name)&&betRes(b)!=="an
 const left=name=>budget()?budget()-spent(name):Infinity;
 const showRes=()=>!LETTURA||!!meta().betsPublic;
 function stBadge(st){const L={aperta:"Aperta",chiusa:"Chiusa",risolta:showRes()?"Decisa":"Chiusa",annullata:"Annullata"};return `<span class="st ${st==="risolta"&&!showRes()?"chiusa":st}">${L[st]}</span>`}
-function suggest(mk){ // esito automatico per 1X2 e gol totali a partita finita
-  const m=mkMatch(mk);if(!m||m.status!=="finita"||!mk.auto)return null;const[a,b]=score(m);
-  const want=mk.tpl==="1x2"?(a>b?"1":a<b?"2":"X"):mk.tpl==="ou"?(a+b>(+mk.line||0)?"over":"under"):null;
+function suggest(mk){ // esito automatico per 1X2, gol totali, primo marcatore e vincitore
+  if(!mk.auto)return null;let want=null;
+  if(mk.tpl==="vinc"){const f=finalMatch();if(!f||f.status!=="finita")return null;const[a,b]=score(f);if(a===b)return null;want=a>b?f.home:f.away}
+  else{const m=mkMatch(mk);if(!m||m.status!=="finita")return null;const[a,b]=score(m);
+    if(mk.tpl==="marc"){const g=firstGoal(m);want=!g?"none":g.player?g.player:"anon"}
+    else want=mk.tpl==="1x2"?(a>b?"1":a<b?"2":"X"):mk.tpl==="ou"?(a+b>(+mk.line||0)?"over":"under"):null}
   const o=outsArr(mk).find(o=>o.k===want);return o?o.id:null;
 }
 function autoOdds(h,a){ // quote "inventate" dalla classifica attuale, con un pizzico di fantasia
@@ -623,11 +668,7 @@ function vBetPlay(){
   }
   const mks=marketsArr().filter(mk=>mk.status!=="annullata");
   if(!mks.length)h+=`<div class="card empty" style="margin-top:10px">Il banco non ha ancora aperto le quote. Torna più tardi! 🎰</div>`;
-  let last=null;
-  mks.forEach(mk=>{const m=mkMatch(mk),key=m?m.id:mk.match?"__del":"__free";
-    if(key!==last){last=key;h+=`<div class="phase">${m?`${esc(m.time||"")} · ${esc(team(m.home).name)} vs ${esc(team(m.away).name)}${m.status==="finita"?" · finita":m.status==="in corso"?" · in corso":""}`:key==="__del"?"Partite eliminate":"⭐ Scommesse speciali"}</div>`}
-    h+=mktPlay(mk);
-  });
+  else h+=betGroups(mks,mktPlay,"p");
   if(me){const mine=betsArr().filter(b=>nkey(b.name)===nkey(me)).sort((a,b)=>(b.t||0)-(a.t||0));
     h+=`<div class="sec-h"><h2>Le mie giocate <small>${mine.length}</small></h2></div>`;
     h+=mine.length?`<div class="card">${mine.map(b=>betLine(b,{mine:true})).join("")}</div>`:`<div class="card empty">Non hai ancora giocato niente. Tocca una quota! 🎲</div>`;
@@ -635,9 +676,15 @@ function vBetPlay(){
   }
   return h;
 }
+function betGroups(mks,fn,pre){ // sezioni a tendina, così la pagina non diventa infinita
+  return BET_CATS.map(([c,l,sub])=>{const arr=mks.filter(mk=>mkCat(mk)===c);if(!arr.length)return "";
+    const op=arr.filter(mk=>mkState(mk)==="aperta").length,mine=me?betsArr().filter(b=>nkey(b.name)===nkey(me)&&arr.some(mk=>mk.id===b.market)).length:0;
+    return `<details class="bgrp" data-keep="bg-${pre}-${c}"><summary><div style="min-width:0"><div class="bgt">${l}</div><div class="muted" style="font-size:13px">${esc(sub)} · ${arr.length} ${arr.length===1?"scommessa":"scommesse"}${op?` · ${op} ${op===1?"aperta":"aperte"}`:" · chiuse"}${pre==="p"&&mine?` · 🎲 ${mine} tue`:""}</div></div><span class="chev">▾</span></summary><div class="in">${arr.map(fn).join("")}</div></details>`}).join("");
+}
 function mktPlay(mk){
-  const st=mkState(mk),open=st==="aperta",sw=showRes();
-  let h=`<div class="card mkt" style="margin-bottom:10px"><div class="mt"><span>${esc(mk.title||"Scommessa")}</span>${stBadge(st)}</div><div class="odds">`;
+  const st=mkState(mk),open=st==="aperta",sw=showRes(),m=mkMatch(mk),c=mkCat(mk);
+  const tt=(c==="risultato"||c==="marcatore")&&m?matchLabel(m):mkTitle(mk);
+  let h=`<div class="card mkt" style="margin-bottom:10px"><div class="mt"><span>${esc(tt)}</span>${stBadge(st)}</div><div class="odds">`;
   h+=outsArr(mk).map(o=>{const on=betSel&&betSel.m===mk.id&&betSel.o===o.id,win=sw&&mk.winner===o.id;
     return `<button class="odd${on?" on":""}${win?" win":""}" data-act="betPick" data-m="${esc(mk.id)}" data-o="${esc(o.id)}"${open?"":" disabled"}><span class="lb">${win?"✅ ":""}${esc(o.label)}</span><span class="q">${fq(o.odds)}</span></button>`}).join("");
   h+=`</div>`;
@@ -664,13 +711,13 @@ function vBank(){
     <label class="f">Link per chi scommette (si può giocare anche dal link /vista/: niente Gestione né Banco)</label>
     <div class="grid2"><input type="text" readonly id="bUrl" value="${esc(bettorUrl())}"><button class="btn ghost" data-act="copyUrl">📋 Copia link</button></div>
   </div>
-  <div class="sec-h"><h2>Quote <small>${mks.length}</small></h2><div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn ghost small" data-act="newMarket" data-tpl="1x2">＋ Su una partita</button><button class="btn ghost small" data-act="newMarket" data-tpl="libera">＋ Speciale</button><button class="btn gold small" data-act="bulk1x2">⚡ 1X2 su tutte</button></div></div>`;
-  if(!mks.length)return h+`<div class="card empty">Nessuna quota ancora.<br><br>Con <b>⚡ 1X2 su tutte</b> le invento io per ogni partita da giocare, poi le ritocchi tu. 🎰</div>`;
-  return h+`<div class="mlist">${mks.map(mktAdmin).join("")}</div>`;
+  <div class="sec-h"><h2>Quote <small>${mks.length}</small></h2><div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn gold small" data-act="bulkAll">⚡ Crea tutte le scommesse</button><button class="btn ghost small" data-act="newMarket" data-tpl="1x2">＋ Risultato</button><button class="btn ghost small" data-act="newMarket" data-tpl="marc">＋ Marcatore</button><button class="btn ghost small" data-act="newMarket" data-tpl="libera">＋ Speciale</button></div></div>`;
+  if(!mks.length)return h+`<div class="card empty">Nessuna quota ancora.<br><br>Con <b>⚡ Crea tutte le scommesse</b> preparo io risultato finale e primo marcatore per ogni partita da giocare, il vincitore del torneo e le speciali (Clarissa, Meloni, Gianluca). Poi le ritocchi con ✎. 🎰</div>`;
+  return h+betGroups(mks,mktAdmin,"b");
 }
 function mktAdmin(mk){
   const st=mkState(mk),bs=betsOf(mk.id),sug=suggest(mk),id=esc(mk.id);
-  let h=`<div class="card mkt"><div class="mt"><span>${esc(mkTitle(mk))}</span>${stBadge(st)}</div><div class="odds">`;
+  let h=`<div class="card mkt" style="margin-bottom:10px"><div class="mt"><span>${esc(mkTitle(mk))}</span>${stBadge(st)}</div><div class="odds">`;
   h+=outsArr(mk).map(o=>{const ob=bs.filter(b=>b.outcome===o.id),tot=ob.reduce((s,b)=>s+(+b.amount||0),0),win=mk.winner===o.id;
     return `<button class="odd${win?" win":""}" data-act="setWinner" data-m="${id}" data-o="${esc(o.id)}"${st==="annullata"?" disabled":""}><span class="lb">${win?"✅ ":""}${esc(o.label)}</span><span class="q">${fq(o.odds)}</span><span class="lb" style="font-size:12px;font-weight:500">${ob.length} gioc. · ${cr(tot)} cr</span></button>`}).join("");
   h+=`</div>`;
@@ -698,17 +745,19 @@ function mMarket(){
   let dT="",dO="";
   if(ex&&!st.changed){dT=ex.title||"";dO=outsArr(ex).map(o=>`${o.label} = ${fq(o.odds)}`).join("\n")}
   else if(tpl==="1x2"){dT="Risultato finale";if(m){const[q1,qx,q2]=autoOdds(m.home,m.away);dO=`Vince ${team(m.home).name} = ${fq(q1)}\nPareggio = ${fq(qx)}\nVince ${team(m.away).name} = ${fq(q2)}`}}
+  else if(tpl==="marc"){dT="Primo marcatore";const so=m&&scorerOdds(m);if(so)dO=so.map(o=>`${o.label} = ${fq(o.odds)}`).join("\n")}
+  else if(tpl==="vinc"){dT="Vincitore del torneo";const wo=winnerOdds();if(wo)dO=wo.map(o=>`${o.label} = ${fq(o.odds)}`).join("\n")}
   else if(tpl==="ou"){dT=`Gol totali: più o meno di ${fl(st.line)}`;dO=`Più di ${fl(st.line)} gol = 1,85\nMeno di ${fl(st.line)} gol = 1,85`}
   return mh(ex?"Modifica quote":"Nuove quote")+`<div class="mb">
-    <div class="seg">${[["1x2","Risultato 1X2"],["ou","Gol totali"],["libera","Speciale"]].map(([k,l])=>`<button class="${tpl===k?"on":""}" data-act="mkTpl" data-v="${k}">${l}</button>`).join("")}</div>
-    <label class="f">Partita${tpl==="libera"?" (facoltativa)":""}</label>
-    <select id="mkMatch" data-act="mkMatchSel">${tpl==="libera"?`<option value="">— Nessuna: vale per tutto il torneo —</option>`:`<option value="">Scegli la partita…</option>`}${matchesArr().map(x=>`<option value="${esc(x.id)}"${x.id===st.match?" selected":""}>${esc(x.time||"")} · ${esc(team(x.home).name)} – ${esc(team(x.away).name)}${x.status==="finita"?" (finita)":x.status==="in corso"?" (in corso)":""}</option>`).join("")}</select>
+    <div class="seg">${[["1x2","Risultato"],["marc","1° marcatore"],["vinc","Vincitore"],["ou","Gol totali"],["libera","Speciale"]].map(([k,l])=>`<button class="${tpl===k?"on":""}" data-act="mkTpl" data-v="${k}">${l}</button>`).join("")}</div>
+    <label class="f"${tpl==="vinc"?' style="display:none"':""}>Partita${tpl==="libera"?" (facoltativa)":""}</label>
+    <select id="mkMatch" data-act="mkMatchSel"${tpl==="vinc"?' style="display:none"':""}>${tpl==="libera"?`<option value="">— Nessuna: vale per tutto il torneo —</option>`:`<option value="">Scegli la partita…</option>`}${matchesArr().map(x=>`<option value="${esc(x.id)}"${x.id===st.match?" selected":""}>${esc(x.time||"")} · ${esc(team(x.home).name)} – ${esc(team(x.away).name)}${x.status==="finita"?" (finita)":x.status==="in corso"?" (in corso)":""}</option>`).join("")}</select>
     ${tpl==="ou"?`<label class="f">Soglia gol (meglio con la virgola, es. 3,5, così non c'è pareggio)</label><input type="number" step="0.5" min="0.5" id="mkLine" data-act="mkLineIn" value="${esc(st.line)}">`:""}
     <label class="f">Titolo</label><input type="text" id="mkTitle" data-keep="mkT-${esc(key)}" value="${esc(dT)}" placeholder="Es. Chi segna il primo gol del torneo?" maxlength="100">
     <label class="f">Esiti e quote (uno per riga: esito = quota)</label>
     <textarea id="mkOut" data-keep="mkO-${esc(key)}" rows="6" placeholder="Capitan Baccalà = 3,50&#10;Polpo Paul = 6&#10;Nessuno dei due = 12">${esc(dO)}</textarea>
     ${tpl==="libera"?`<div class="row" style="flex-wrap:wrap;margin-top:8px;gap:6px"><button class="btn ghost small" data-act="mkFill" data-v="teams">＋ Tutte le squadre</button><button class="btn ghost small" data-act="mkFill" data-v="players">＋ Tutti i giocatori</button>${m?`<button class="btn ghost small" data-act="mkFill" data-v="mplayers">＋ Giocatori della partita</button>`:""}</div>`:""}
-    ${tpl==="1x2"&&m?`<div style="margin-top:8px"><button class="btn ghost small" data-act="mkReroll">🎲 Inventa altre quote</button></div>`:""}
+    ${(tpl==="1x2"||tpl==="marc")&&m||tpl==="vinc"?`<div style="margin-top:8px"><button class="btn ghost small" data-act="mkReroll">🎲 Inventa altre quote</button></div>`:""}
     <p class="muted" style="font-size:13px">Quota 2,50 = chi punta 10 si riprende 25. Se cambi le quote, chi ha già giocato tiene quella che c'era quando ha puntato.</p>
     <div style="margin-top:12px"><button class="btn gold" data-act="saveMarket">Salva quote</button></div></div>`;
 }
@@ -900,7 +949,7 @@ const A={
     ta.value=(ta.value.trim()?ta.value.trim()+"\n":"")+add.join("\n")},
   saveMarket:async()=>{
     const st=modalState.arg,tpl=st.tpl,match=$("#mkMatch").value;
-    if(tpl!=="libera"&&!match)return toast("Scegli la partita");
+    if(tpl!=="libera"&&tpl!=="vinc"&&!match)return toast("Scegli la partita");
     const outs=[];
     for(const ln of $("#mkOut").value.split("\n").map(x=>x.trim()).filter(Boolean)){
       const i=ln.lastIndexOf("=");if(i<1)return toast(`Manca la quota in “${ln}” (scrivi: esito = quota)`);
@@ -912,10 +961,10 @@ const A={
     const ex=st.id?S.markets[st.id]:null,old=ex?outsArr(ex):[],used=new Set(st.id?betsOf(st.id).map(b=>b.outcome):[]);
     const keys=tpl==="1x2"&&outs.length===3?["1","X","2"]:tpl==="ou"&&outs.length===2?["over","under"]:[];
     const outcomes={};
-    outs.forEach((o,i)=>{const prev=old.find(x=>nkey(x.label)===nkey(o.label));outcomes[prev?prev.id:"o"+uid().slice(-6)+i]={label:o.label,odds:o.odds,o:i,...(keys[i]?{k:keys[i]}:{})}});
+    outs.forEach((o,i)=>{const prev=old.find(x=>nkey(x.label)===nkey(o.label));const k=keys[i]||outKey(tpl,o.label,match)||(prev&&prev.k)||"";outcomes[prev?prev.id:"o"+uid().slice(-6)+i]={label:o.label,odds:o.odds,o:i,...(k?{k}:{})}});
     const lost=[...used].find(id=>!outcomes[id]);
     if(lost)return toast(`“${ex.outcomes[lost]?.label||"?"}” ha già delle giocate: non puoi toglierlo né rinominarlo`);
-    const data={title:($("#mkTitle").value.trim()||(tpl==="1x2"?"Risultato finale":"Scommessa")).slice(0,100),tpl,match:match||"",line:tpl==="ou"?+st.line||0:0,outcomes,auto:tpl!=="libera"};
+    const data={title:($("#mkTitle").value.trim()||(tpl==="1x2"?"Risultato finale":"Scommessa")).slice(0,100),tpl,match:tpl==="vinc"?"":match||"",line:tpl==="ou"?+st.line||0:0,outcomes,auto:tpl!=="libera"};
     if(ex)await upd("markets",st.id,data);else await put("markets",uid(),{...data,status:"aperta",winner:"",c:Date.now()});
     closeModal();toast("Quote salvate 🎰")},
   bulk1x2:()=>{const has=new Set(marketsArr().filter(m=>m.tpl==="1x2").map(m=>m.match));
@@ -926,6 +975,17 @@ const A={
         [[`Vince ${team(m.home).name}`,"1"],["Pareggio","X"],[`Vince ${team(m.away).name}`,"2"]].forEach(([label,k],j)=>o["o"+k+j]={label,odds:q[j],o:j,k});
         return{op:"set",col:"markets",id:uid()+i,data:{title:"Risultato finale",tpl:"1x2",match:m.id,line:0,outcomes:o,auto:true,status:"aperta",winner:"",c:Date.now()+i}}});
       await batch(ops);toast(`Create ${ops.length} quote 🎰`)},false)},
+  bulkAll:()=>{const mk=marketsArr(),has=tp=>new Set(mk.filter(m=>m.tpl===tp).map(m=>m.match));
+    const h1=has("1x2"),hm=has("marc"),todo=matchesArr().filter(m=>!m.status||m.status==="da giocare"),now=Date.now();let ops=[],n={r:0,m:0,v:0,s:0},noP=0;
+    const add=(data)=>ops.push({op:"set",col:"markets",id:uid()+ops.length,data:{line:0,auto:true,status:"aperta",winner:"",c:now+ops.length,...data}});
+    todo.forEach(m=>{if(!h1.has(m.id)){const q=autoOdds(m.home,m.away);
+        add({title:"Risultato finale",tpl:"1x2",match:m.id,outcomes:toOutcomes([[`Vince ${team(m.home).name}`,"1"],["Pareggio","X"],[`Vince ${team(m.away).name}`,"2"]].map(([label,k],j)=>({label,odds:q[j],k})))});n.r++}
+      if(!hm.has(m.id)){const so=scorerOdds(m);if(so){add({title:"Primo marcatore",tpl:"marc",match:m.id,outcomes:toOutcomes(so)});n.m++}else noP++}});
+    if(!mk.some(m=>m.tpl==="vinc")){const wo=winnerOdds();if(wo){add({title:"Vincitore del torneo",tpl:"vinc",match:"",outcomes:toOutcomes(wo)});n.v++}}
+    SPECIALS.forEach(x=>{if(mk.some(m=>m.sp===x.sp))return;add({title:x.title,tpl:"libera",sp:x.sp,match:"",auto:false,outcomes:toOutcomes(x.outs.map(([label,odds])=>({label,odds})))});n.s++});
+    if(!ops.length)return toast(todo.length||matchesArr().length?"Ci sono già tutte le scommesse":"Prima genera il calendario");
+    const L=[n.r&&`<b>${n.r}</b> risultato finale`,n.m&&`<b>${n.m}</b> primo marcatore`,n.v&&`il <b>vincitore del torneo</b>`,n.s&&`<b>${n.s}</b> speciali`].filter(Boolean);
+    confirmBox("Crea tutte le scommesse",`Creo ${L.join(", ")}. Le quote le invento io in base alla classifica e ai gol segnati, con un po' di fantasia: poi le ritocchi con ✎.${!matchesArr().length?"<br><br><span class=\"muted\">Non c'è ancora il calendario: risultato e marcatore li aggiungi premendo di nuovo dopo averlo generato.</span>":""}${noP?`<br><br><span class="muted">${noP} partite senza giocatori in squadra: niente primo marcatore per quelle (ripremi dopo aver messo le rose).</span>`:""}`,"Crea",async()=>{await batch(ops);toast(`Create ${ops.length} scommesse 🎰`)},false)},
   setWinner:async el=>{const mk=S.markets[el.dataset.m];if(!mk||mk.status==="annullata")return;await upd("markets",el.dataset.m,{winner:mk.winner===el.dataset.o?"":el.dataset.o})},
   mkStatus:el=>{const id=el.dataset.id,s=el.dataset.s,go=async()=>{await upd("markets",id,{status:s});toast(s==="annullata"?"Annullata: puntate restituite":s==="chiusa"?"Giocate chiuse":"Fatto")};
     if(s==="annullata")confirmBox("Annulla scommessa","La scommessa non vale più e i crediti tornano a chi ha giocato. Puoi ripristinarla dopo.","Annulla scommessa",go);else go()},
