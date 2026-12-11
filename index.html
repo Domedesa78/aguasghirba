@@ -576,7 +576,9 @@ const betsArr=()=>Object.entries(S.bets||{}).map(([id,b])=>({id,...b}));
 const betsOf=mid=>betsArr().filter(b=>b.market===mid);
 function mkTitle(mk){const m=mkMatch(mk);return (m?`${team(m.home).name} – ${team(m.away).name} · `:mk.match?"Partita eliminata · ":"")+(mk.title||"Scommessa")}
 const BET_CATS=[["risultato","⚽ Risultato finale","Chi vince ogni partita"],["marcatore","🎯 Primo marcatore","Chi segna per primo in ogni partita"],["vincitore","🏆 Vincitore del torneo","Chi alza la coppa"],["speciali","⭐ Scommesse speciali","Le chicche del banco"]];
-const mkCat=mk=>mk.tpl==="1x2"?"risultato":mk.tpl==="marc"?"marcatore":mk.tpl==="vinc"?"vincitore":"speciali";
+const isOldMarc=mk=>mk.tpl==="libera"&&mk.match&&/marcator/i.test(mk.title||""); // speciali "primo marcatore" create a mano prima delle sezioni
+const isOldVinc=mk=>mk.tpl==="libera"&&!mk.match&&/vinc.*torneo|vincitore/i.test(mk.title||"");
+const mkCat=mk=>mk.tpl==="1x2"?"risultato":mk.tpl==="marc"||isOldMarc(mk)?"marcatore":mk.tpl==="vinc"||isOldVinc(mk)?"vincitore":"speciali";
 const finalMatch=()=>matchesArr().find(m=>/^finale$/i.test(String(m.fase||"").trim()));
 const matchLabel=m=>`${m.time?m.time+" · ":""}${team(m.home).name} – ${team(m.away).name}${m.status==="finita"?" · finita":m.status==="in corso"?" · in corso":""}`;
 function firstGoal(m){return Object.values(S.goals).filter(g=>g.match===m.id).sort((a,b)=>(a.t||0)-(b.t||0))[0]||null}
@@ -667,8 +669,7 @@ function vBetPlay(){
     h+=`<div class="card pad row" style="justify-content:space-between;flex-wrap:wrap"><div>Giochi come <b>${esc(me)}</b>${B?` · ti restano <b>${cr(left(me))}</b> crediti su ${B}`:""}</div><button class="btn ghost small" data-act="changeMe">Cambia nome</button></div>`;
   }
   const mks=marketsArr().filter(mk=>mk.status!=="annullata");
-  if(!mks.length)h+=`<div class="card empty" style="margin-top:10px">Il banco non ha ancora aperto le quote. Torna più tardi! 🎰</div>`;
-  else h+=betGroups(mks,mktPlay,"p");
+  h+=betGroups(mks,mktPlay,"p");
   if(me){const mine=betsArr().filter(b=>nkey(b.name)===nkey(me)).sort((a,b)=>(b.t||0)-(a.t||0));
     h+=`<div class="sec-h"><h2>Le mie giocate <small>${mine.length}</small></h2></div>`;
     h+=mine.length?`<div class="card">${mine.map(b=>betLine(b,{mine:true})).join("")}</div>`:`<div class="card empty">Non hai ancora giocato niente. Tocca una quota! 🎲</div>`;
@@ -677,7 +678,8 @@ function vBetPlay(){
   return h;
 }
 function betGroups(mks,fn,pre){ // sezioni a tendina, così la pagina non diventa infinita
-  return BET_CATS.map(([c,l,sub])=>{const arr=mks.filter(mk=>mkCat(mk)===c);if(!arr.length)return "";
+  return BET_CATS.map(([c,l,sub])=>{const arr=mks.filter(mk=>mkCat(mk)===c);
+    if(!arr.length)return `<details class="bgrp" data-keep="bg-${pre}-${c}"><summary><div style="min-width:0"><div class="bgt">${l}</div><div class="muted" style="font-size:13px">${esc(sub)} · ancora nessuna</div></div><span class="chev">▾</span></summary><div class="in"><div class="card empty" style="margin-bottom:10px">${pre==="b"?`Non c'è ancora niente qui: premi <b>⚡ Crea tutte le scommesse</b>.`:"Il banco non ha ancora aperto queste quote. Torna più tardi! 🎰"}</div></div></details>`;
     const op=arr.filter(mk=>mkState(mk)==="aperta").length,mine=me?betsArr().filter(b=>nkey(b.name)===nkey(me)&&arr.some(mk=>mk.id===b.market)).length:0;
     return `<details class="bgrp" data-keep="bg-${pre}-${c}"><summary><div style="min-width:0"><div class="bgt">${l}</div><div class="muted" style="font-size:13px">${esc(sub)} · ${arr.length} ${arr.length===1?"scommessa":"scommesse"}${op?` · ${op} ${op===1?"aperta":"aperte"}`:" · chiuse"}${pre==="p"&&mine?` · 🎲 ${mine} tue`:""}</div></div><span class="chev">▾</span></summary><div class="in">${arr.map(fn).join("")}</div></details>`}).join("");
 }
@@ -712,7 +714,7 @@ function vBank(){
     <div class="grid2"><input type="text" readonly id="bUrl" value="${esc(bettorUrl())}"><button class="btn ghost" data-act="copyUrl">📋 Copia link</button></div>
   </div>
   <div class="sec-h"><h2>Quote <small>${mks.length}</small></h2><div class="row" style="flex-wrap:wrap;gap:6px"><button class="btn gold small" data-act="bulkAll">⚡ Crea tutte le scommesse</button><button class="btn ghost small" data-act="newMarket" data-tpl="1x2">＋ Risultato</button><button class="btn ghost small" data-act="newMarket" data-tpl="marc">＋ Marcatore</button><button class="btn ghost small" data-act="newMarket" data-tpl="libera">＋ Speciale</button></div></div>`;
-  if(!mks.length)return h+`<div class="card empty">Nessuna quota ancora.<br><br>Con <b>⚡ Crea tutte le scommesse</b> preparo io risultato finale e primo marcatore per ogni partita da giocare, il vincitore del torneo e le speciali (Clarissa, Meloni, Gianluca). Poi le ritocchi con ✎. 🎰</div>`;
+  if(!mks.length)h+=`<div class="card empty">Nessuna quota ancora.<br><br>Con <b>⚡ Crea tutte le scommesse</b> preparo io risultato finale e primo marcatore per ogni partita da giocare, il vincitore del torneo e le speciali (Clarissa, Meloni, Gianluca). Poi le ritocchi con ✎. 🎰</div>`;
   return h+betGroups(mks,mktAdmin,"b");
 }
 function mktAdmin(mk){
@@ -975,17 +977,19 @@ const A={
         [[`Vince ${team(m.home).name}`,"1"],["Pareggio","X"],[`Vince ${team(m.away).name}`,"2"]].forEach(([label,k],j)=>o["o"+k+j]={label,odds:q[j],o:j,k});
         return{op:"set",col:"markets",id:uid()+i,data:{title:"Risultato finale",tpl:"1x2",match:m.id,line:0,outcomes:o,auto:true,status:"aperta",winner:"",c:Date.now()+i}}});
       await batch(ops);toast(`Create ${ops.length} quote 🎰`)},false)},
-  bulkAll:()=>{const mk=marketsArr(),has=tp=>new Set(mk.filter(m=>m.tpl===tp).map(m=>m.match));
+  bulkAll:()=>{const mk=marketsArr(),has=tp=>new Set(mk.filter(m=>m.tpl===tp||(tp==="marc"&&isOldMarc(m))).map(m=>m.match));
     const h1=has("1x2"),hm=has("marc"),todo=matchesArr().filter(m=>!m.status||m.status==="da giocare"),now=Date.now();let ops=[],n={r:0,m:0,v:0,s:0},noP=0;
     const add=(data)=>ops.push({op:"set",col:"markets",id:uid()+ops.length,data:{line:0,auto:true,status:"aperta",winner:"",c:now+ops.length,...data}});
     todo.forEach(m=>{if(!h1.has(m.id)){const q=autoOdds(m.home,m.away);
         add({title:"Risultato finale",tpl:"1x2",match:m.id,outcomes:toOutcomes([[`Vince ${team(m.home).name}`,"1"],["Pareggio","X"],[`Vince ${team(m.away).name}`,"2"]].map(([label,k],j)=>({label,odds:q[j],k})))});n.r++}
       if(!hm.has(m.id)){const so=scorerOdds(m);if(so){add({title:"Primo marcatore",tpl:"marc",match:m.id,outcomes:toOutcomes(so)});n.m++}else noP++}});
-    if(!mk.some(m=>m.tpl==="vinc")){const wo=winnerOdds();if(wo){add({title:"Vincitore del torneo",tpl:"vinc",match:"",outcomes:toOutcomes(wo)});n.v++}}
+    mk.filter(m=>isOldMarc(m)||isOldVinc(m)).forEach(m=>{const tp=isOldMarc(m)?"marc":"vinc",o={}; // le vecchie diventano "vere": esito automatico
+      outsArr(m).forEach(x=>{const{id,...r}=x,k=outKey(tp,x.label,m.match);o[id]={...r,...(k?{k}:{})}});ops.push({op:"update",col:"markets",id:m.id,data:{tpl:tp,auto:true,outcomes:o}})});
+    if(!mk.some(m=>m.tpl==="vinc"||isOldVinc(m))){const wo=winnerOdds();if(wo){add({title:"Vincitore del torneo",tpl:"vinc",match:"",outcomes:toOutcomes(wo)});n.v++}}
     SPECIALS.forEach(x=>{if(mk.some(m=>m.sp===x.sp))return;add({title:x.title,tpl:"libera",sp:x.sp,match:"",auto:false,outcomes:toOutcomes(x.outs.map(([label,odds])=>({label,odds})))});n.s++});
-    if(!ops.length)return toast(todo.length||matchesArr().length?"Ci sono già tutte le scommesse":"Prima genera il calendario");
+    if(!ops.some(o=>o.op==="set"))return ops.length?safe(batch)(ops).then(()=>toast("Ci sono già tutte le scommesse")):toast(todo.length||matchesArr().length?"Ci sono già tutte le scommesse":"Prima genera il calendario");
     const L=[n.r&&`<b>${n.r}</b> risultato finale`,n.m&&`<b>${n.m}</b> primo marcatore`,n.v&&`il <b>vincitore del torneo</b>`,n.s&&`<b>${n.s}</b> speciali`].filter(Boolean);
-    confirmBox("Crea tutte le scommesse",`Creo ${L.join(", ")}. Le quote le invento io in base alla classifica e ai gol segnati, con un po' di fantasia: poi le ritocchi con ✎.${!matchesArr().length?"<br><br><span class=\"muted\">Non c'è ancora il calendario: risultato e marcatore li aggiungi premendo di nuovo dopo averlo generato.</span>":""}${noP?`<br><br><span class="muted">${noP} partite senza giocatori in squadra: niente primo marcatore per quelle (ripremi dopo aver messo le rose).</span>`:""}`,"Crea",async()=>{await batch(ops);toast(`Create ${ops.length} scommesse 🎰`)},false)},
+    confirmBox("Crea tutte le scommesse",`Creo ${L.join(", ")}. Le quote le invento io in base alla classifica e ai gol segnati, con un po' di fantasia: poi le ritocchi con ✎.${!matchesArr().length?"<br><br><span class=\"muted\">Non c'è ancora il calendario: risultato e marcatore li aggiungi premendo di nuovo dopo averlo generato.</span>":""}${noP?`<br><br><span class="muted">${noP} partite senza giocatori in squadra: niente primo marcatore per quelle (ripremi dopo aver messo le rose).</span>`:""}`,"Crea",async()=>{await batch(ops);toast(`Create ${ops.filter(o=>o.op==="set").length} scommesse 🎰`)},false)},
   setWinner:async el=>{const mk=S.markets[el.dataset.m];if(!mk||mk.status==="annullata")return;await upd("markets",el.dataset.m,{winner:mk.winner===el.dataset.o?"":el.dataset.o})},
   mkStatus:el=>{const id=el.dataset.id,s=el.dataset.s,go=async()=>{await upd("markets",id,{status:s});toast(s==="annullata"?"Annullata: puntate restituite":s==="chiusa"?"Giocate chiuse":"Fatto")};
     if(s==="annullata")confirmBox("Annulla scommessa","La scommessa non vale più e i crediti tornano a chi ha giocato. Puoi ripristinarla dopo.","Annulla scommessa",go);else go()},
